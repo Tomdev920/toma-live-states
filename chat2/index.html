@@ -79,17 +79,23 @@ body{
 .chat{position:relative;flex:0 0 auto;width:100%;height:58px;margin-top:2px;z-index:6}
 /* the lines grow upward out of the chat row, so the stage and the mic bar never
    move; the top of the list fades out instead of being cut */
-.lines{position:absolute;left:0;right:0;bottom:0;max-height:min(26vh,190px);overflow-y:auto;
-  display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:4px 18px 2px;
-  pointer-events:auto;overscroll-behavior:contain;scrollbar-width:none;
-  -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 24px);
-  mask-image:linear-gradient(to bottom, transparent 0, #000 24px)}
-.lines::-webkit-scrollbar{display:none}
-.bubble{background:var(--beige);color:#6D6759;border-radius:20px;padding:8px 16px;font-size:13.5px;line-height:1.55;
-  flex:0 0 auto;max-width:88%;text-align:right;white-space:pre-wrap;overflow-wrap:anywhere}
-.bubble.show{opacity:1;transform:none}
-/* his own line: same bubble, lighter, on the other side */
-.bubble.me{background:var(--cream2);border:1px solid var(--ring);color:var(--olive-soft);align-self:flex-start;text-align:left}
+.stack{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;gap:6px;
+  padding:2px 18px;pointer-events:auto}
+/* TOMA's speech: one bubble. New text lands at the bottom, older text scrolls out
+   of the top inside the same bubble. */
+.reply{background:var(--beige);color:#6D6759;border-radius:20px;padding:8px 16px;font-size:13.5px;
+  line-height:1.55;text-align:right;max-height:min(26vh,190px);display:flex;flex-direction:column;min-height:0}
+.replyinner{overflow-y:auto;display:flex;flex-direction:column;gap:4px;min-height:0;
+  overscroll-behavior:contain;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 18px);
+  mask-image:linear-gradient(to bottom, transparent 0, #000 18px)}
+.replyinner::-webkit-scrollbar{display:none}
+.replyinner div{white-space:pre-wrap;overflow-wrap:anywhere;flex:0 0 auto}
+/* his input: one box, cleared when the turn is sent */
+.inbox{display:none;background:var(--cream2);border:1px solid var(--ring);color:var(--olive-soft);
+  border-radius:20px;padding:7px 15px;font-size:13px;line-height:1.5;text-align:right;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:76px;overflow:hidden}
+.inbox.show{display:block}
 
 /* bottom bar */
 .bar{margin:10px auto 0;max-width:336px;width:calc(100% - 36px);background:var(--olive);border-radius:999px;padding:10px 14px;
@@ -209,8 +215,9 @@ footer:has(.upl-input:focus-visible) .upl{outline:2px solid #B9C2A6;outline-offs
     </div>
     </div>
   <section class="chat" id="chat" aria-live="polite">
-    <div class="lines" id="lines">
-      <div class="bubble show">أهلا يا صاحبي، أنا تومة. دوس على المايك واتكلم عادي، وأنا هسمعك وأرد عليك بالمصري.</div>
+    <div class="stack">
+      <div class="reply" id="reply"><div class="replyinner" id="replyinner"></div></div>
+      <div class="inbox" id="inbox"></div>
     </div>
   </section>
   </div>
@@ -467,39 +474,37 @@ $('model').value=localStorage.getItem('toma_chat_model')||'gemini-4-live';
 $('model').onchange=()=>{ localStorage.setItem('toma_chat_model',$('model').value); latEl.textContent=$('model').value; };
 latEl.textContent=$('model').value;
 
-/* ---------- transcript ---------- */
-const linesEl=$('lines');
-let liveToma=null, liveMe=null, heardText='';
+/* ---------- one reply bubble, one input box ---------- */
+const replyInner=$('replyinner'), inboxEl=$('inbox');
+let liveToma=null, heardText='';
+function follow(){ replyInner.scrollTop=replyInner.scrollHeight; }
 function trimLines(){
-  while(linesEl.children.length>60){ linesEl.removeChild(linesEl.firstElementChild); }
+  while(replyInner.children.length>40){ replyInner.removeChild(replyInner.firstElementChild); }
 }
-function addLine(text, who){
+function addLine(text){
   const d=document.createElement('div');
-  d.className='bubble show'+(who==='me'?' me':'');
   d.textContent=text;
-  linesEl.appendChild(d); trimLines();
-  linesEl.scrollTop=linesEl.scrollHeight;
+  replyInner.appendChild(d); trimLines(); follow();
   return d;
 }
-function follow(){ linesEl.scrollTop=linesEl.scrollHeight; }
-/* TOMA's line: streamed text updates the same bubble until the turn completes,
-   then the next line starts a new one */
+/* TOMA's speech: streamed text updates the last line inside the same bubble,
+   then the next utterance starts a new line under it */
 function showBubble(text, keep){
   if(!text) return;
   if(liveToma) liveToma.textContent=text;
-  else liveToma=addLine(text,'toma');
+  else liveToma=addLine(text);
   follow();
   if(!keep) liveToma=null;
 }
-/* his line: appended as he is heard, one line per utterance */
+/* his input: one box, replaced while he speaks and cleared when the turn is sent */
 function showHeard(text){
   if(!text) return;
-  if(liveMe) liveMe.textContent=text;
-  else liveMe=addLine(text,'me');
-  follow();
+  inboxEl.textContent=text;
+  inboxEl.classList.add('show');
 }
-function endHeard(){ liveMe=null; heardText=''; }
+function endHeard(){ heardText=''; inboxEl.textContent=''; inboxEl.classList.remove('show'); }
 function hideBubble(){ liveToma=null; }
+addLine('أهلا يا صاحبي، أنا تومة. دوس على المايك واتكلم عادي، وأنا هسمعك وأرد عليك بالمصري.');
 
 /* ---------- audio helpers ---------- */
 function b64(bytes){ let s=''; const CH=0x8000;
