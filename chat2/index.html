@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="toma-states-2026-12-24T1545">
+<meta name="build" content="toma-states-2026-12-24T1550">
 <title>تومة — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -264,16 +264,15 @@ canned.addEventListener('ended',()=>{
 });
 
 /* ---------- character clips: his own transparent set, 720x1280 VP9 with alpha ---------- */
-const CLIPFILES={calm:'calm-loop.webm', hi:'hi.webm', listening:'listening.webm',
-                 listeningLoop:'listening-loop.webm', talking:'talking.webm', talkingLoop:'talking-loop.webm'};
+const CLIPFILES={calm:'calm-loop.webm', hi:'hi.webm', talking:'talking.webm', talkingLoop:'talking-loop.webm'};
 const CAN_ALPHA=(function(){ try{ const v=document.createElement('video');
   return !!(v.canPlayType&&v.canPlayType('video/webm; codecs="vp9"')); }catch(e){ return false; } })();
 const VER='?v=1';
 const EXT=VER;
 /* state -> the clip that plays on entry, then the clip that loops after it.
    Every clip starts and ends on the rest pose, so a switch lands on a still frame. */
-const BASE={calm:'calm', greeting:'hi', listening:'listening', talking:'talking'};
-const LOOPCLIP={calm:null, greeting:'calm', listening:'listeningLoop', talking:'talkingLoop'};
+const BASE={calm:'calm', greeting:'hi', talking:'talking'};
+const LOOPCLIP={calm:null, greeting:'calm', talking:'talkingLoop'};
 /* his open question: does "hi" play when the page opens, or on the first reply? */
 const HI_ON_OPEN=false;   /* he settled it: hi plays on the first reply, not on page open */
 const VIDS={};
@@ -353,7 +352,7 @@ function applyState(n,why){
   if(stateLog.length>400) stateLog.shift();
 }
 
-const LISTEN_MS=9000;          // how long listening holds after he stops speaking
+const LISTEN_MS=9000;          // kept for the latency readout only; no listening state uses it
 function audioAudible(){
   const on=!!(ctxOut&&(audioUntil-ctxOut.currentTime)>0.03);
   if(on!==audioWasOn){
@@ -366,9 +365,8 @@ function audioAudible(){
 function derive(now){
   if(audioAudible()||cannedKey==='notheard') return 'talking';
   if(phase==='intro') return 'greeting';
-  /* listening starts the moment he speaks, not when the reply arrives, and holds
-     through the wait for the answer */
-  if(phase==='live'&&micLastLoud&&(now-micLastLoud)<LISTEN_MS) return 'listening';
+  /* no listening pose: while he speaks the character stays on calm-loop, and
+     nothing changes until the reply audio starts */
   return 'calm';
 }
 setInterval(()=>{ setState(derive(performance.now()),'tick'); },50);
