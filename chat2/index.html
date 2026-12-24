@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="toma-states-2026-12-24T1612">
+<meta name="build" content="toma-states-2026-12-24T1610">
 <title>تومة — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -65,6 +65,13 @@ body{
 .charlayer{position:relative;height:100%;max-height:var(--ch);aspect-ratio:720/1280;max-width:100%;flex:0 0 auto}
 .charlayer video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;visibility:hidden;background:transparent;transition:none}
 .charlayer video.on{opacity:1;visibility:visible}
+/* the exact rest frame, as a still image, directly behind the video layer and
+   pixel-aligned with it: if a decoder ever paints nothing for a frame, the eye
+   sees the rest pose instead of the page behind it. Never a colour box. */
+.charlayer img.rest{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
+  opacity:0;visibility:hidden;background:transparent;transition:none;pointer-events:none;z-index:1}
+.charlayer img.rest.on{opacity:1;visibility:visible}
+.charlayer video{z-index:2}
 /* loading gate: the character only appears once every clip is loaded and decoded */
 .gate{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   background:var(--cream);z-index:9;transition:opacity .35s ease}
@@ -292,8 +299,16 @@ const LOOPCLIP={calm:null, greeting:'calm', talking:'talkingLoop'};
 /* his open question: does "hi" play when the page opens, or on the first reply? */
 const HI_ON_OPEN=false;   /* he settled it: hi plays on the first reply, not on page open */
 const VIDS={};
+const REST={};
+const RESTKEY={calm:'calm',talkingLoop:'talk'};
 (function buildClips(){
   const host=document.getElementById('charlayer');
+  ['calm','talk'].forEach(k=>{
+    const im=document.createElement('img');
+    im.className='rest'; im.alt=''; im.dataset.rest=k;
+    im.src='rest-'+k+'.png'+VER; im.decoding='sync';
+    host.appendChild(im); REST[k]=im;
+  });
   Object.keys(CLIPFILES).forEach(k=>{
     const v=document.createElement('video');
     v.className='ch'; v.muted=true; v.playsInline=true; v.preload='auto';
@@ -405,13 +420,34 @@ function pairOf(el){
 function swapPair(cur,nxt){
   if(!cur||!nxt) return;
   nxt.dataset.armed='';
-  nxt.classList.add('on'); cur.classList.remove('on');
-  try{ cur.pause(); cur.currentTime=0; }catch(e){}
+  /* overlap: the incoming copy is painted before the outgoing one is hidden, so
+     there is never a frame with neither copy on screen (two frames is ~33 ms). */
+  nxt.classList.add('on');
   if(nxt.paused){ try{ if(nxt.ended||nxt.currentTime>0.3) nxt.currentTime=0; }catch(e){} }
   const p=nxt.play(); if(p&&p.catch) p.catch(()=>{});
+  let done=false;
+  const hide=()=>{
+    if(done) return; done=true;
+    cur.classList.remove('on');
+    try{ cur.pause(); cur.currentTime=0; }catch(e){}
+  };
+  requestAnimationFrame(()=>requestAnimationFrame(hide));
+  setTimeout(hide,150);   /* a backgrounded tab has no rAF */
+}
+/* keep the matching still frame behind whichever pair is on screen */
+let lastRest='__';
+function syncRest(){
+  let want='';
+  Object.keys(PAIRS).forEach(k=>{
+    if(PAIRS[k].some(x=>VIDS[x]&&VIDS[x].classList.contains('on'))) want=RESTKEY[k]||'';
+  });
+  if(want===lastRest) return;
+  lastRest=want;
+  Object.keys(REST).forEach(k=>{ const im=REST[k]; if(im) im.classList.toggle('on', k===want); });
 }
 (function abLoop(){
   requestAnimationFrame(abLoop);
+  syncRest();
   Object.keys(PAIRS).forEach(k=>{
     const [ka,kb]=PAIRS[k];
     const A=VIDS[ka], B=VIDS[kb];
