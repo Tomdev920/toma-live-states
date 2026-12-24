@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="toma-states-2026-12-24T1425">
+<meta name="build" content="toma-states-2026-12-24T1440">
 <title>تومة — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -63,7 +63,7 @@ body{
 .stage .ring.r3{width:min(calc(var(--ch) * 0.66), 100%);aspect-ratio:1/1;opacity:.28}
 .charwrap{position:relative;flex:1 1 auto;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
 .charlayer{position:relative;height:100%;max-height:var(--ch);aspect-ratio:648/1098;max-width:100%;flex:0 0 auto}
-.charlayer video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;visibility:hidden;background:transparent;transition:opacity .12s linear}
+.charlayer video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;visibility:hidden;background:transparent;transition:none}
 .charlayer video.on{opacity:1;visibility:visible}
 
 /* transient bubble */
@@ -184,10 +184,10 @@ footer:has(.upl-input:focus-visible) .upl{outline:2px solid #B9C2A6;outline-offs
     <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
     <div class="charlayer" id="charlayer">
       <video class="ch" data-n="greeting" muted playsinline preload="auto" disablepictureinpicture></video>
-      <video class="ch" data-n="silent" muted loop playsinline preload="auto" disablepictureinpicture></video>
-      <video class="ch" data-n="talking" muted loop playsinline preload="auto" disablepictureinpicture></video>
+      <video class="ch" data-n="silent" muted playsinline preload="auto" disablepictureinpicture></video>
+      <video class="ch" data-n="talking" muted playsinline preload="auto" disablepictureinpicture></video>
       <video class="ch" data-n="return" muted playsinline preload="auto" disablepictureinpicture></video>
-      <video class="ch" data-n="listening" muted loop playsinline preload="auto" disablepictureinpicture></video>
+      <video class="ch" data-n="listening" muted playsinline preload="auto" disablepictureinpicture></video>
     </div>
     </div>
   <section class="chat" id="chat" aria-live="polite">
@@ -248,10 +248,10 @@ const BASE={greeting:'greeting',silent:'silent',talking:'talking',return:'return
 const CAN_ALPHA=(function(){ try{ const v=document.createElement('video');
   return !!(v.canPlayType&&v.canPlayType('video/webm; codecs="vp9"')); }catch(e){ return false; } })();
 const VER='?v=9';
-const EXT=(CAN_ALPHA?'.webm':'.mp4')+VER;
+const EXT='.webm'+VER;   /* states build: webm only, no baked-background mp4 fallback */
 const VIDS={};
 document.querySelectorAll('.charlayer video').forEach(el=>{ VIDS[el.dataset.n]=el; });
-const RESET={greeting:1,talking:1,return:1,listening:1};
+const RESET={greeting:1,silent:1,talking:1,return:1,listening:1};
 
 /* ---------- runtime state ---------- */
 let ws=null, inCall=false, ctxIn=null, ctxOut=null, outGain=null, stream=null, node=null, nextPlay=0;
@@ -270,8 +270,21 @@ window.__probe=()=>({state:curState,phase:phase,inCall:inCall,canned:cannedKey,g
   audible:audioAudible(), remain:ctxOut?+Math.max(0,audioUntil-ctxOut.currentTime).toFixed(3):0,
   micAgo:micLastLoud?Math.round(performance.now()-micLastLoud):null});
 
+let pendingState=null;
+function clipAtRest(){
+  const v=VIDS[curState];
+  return !v || v.ended || v.paused;
+}
 function setState(n,why){
-  if(!VIDS[n]||n===curState) return;
+  if(!VIDS[n]) return;
+  if(n===curState){ pendingState=null; return; }
+  /* his design: every clip starts and ends on the rest pose, so a state change
+     must never cut the clip that is playing. Hold the new state until the
+     current clip lands on rest, then start the next one from frame 0. */
+  if(curState && !clipAtRest()){ pendingState=n; return; }
+  applyState(n,why);
+}
+function applyState(n,why){
   gen++;                       // every callback holding the old generation is now stale
   if(silenceTimer){ clearTimeout(silenceTimer); silenceTimer=null; }
   const from=curState; curState=n;
@@ -327,9 +340,22 @@ function armAutoplayRetry(){
 }
 (function(){
   Object.keys(VIDS).forEach(k=>{ const v=VIDS[k]; if(!v) return;
-    const base=BASE[k];   /* states build: the new talking clip is a real loop, no ping-pong */
-    v.src=base+EXT; v.load(); });
+    v.src=BASE[k]+EXT; v.load();
+    /* a clip that reaches its end is on the rest pose: apply whatever was queued,
+       otherwise start this same clip again from frame 0 (that is the loop) */
+    v.addEventListener('ended',()=>{
+      if(pendingState){ const nx=pendingState; pendingState=null; applyState(nx,'deferred'); return; }
+      if(k===curState){ try{ v.currentTime=0; }catch(e){} const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
+    });
+  });
   VIDS.greeting.addEventListener('ended',()=>{ if(phase==='afterOutro') phase='idle'; });
+  if(!CAN_ALPHA){
+    const note=document.createElement('div');
+    note.className='mini';
+    note.style.cssText='text-align:center;color:#8a7f6d;margin-top:6px;font-size:11.5px';
+    note.textContent='المتصفح ده مش بيعرض الشخصية: محتاج فيديو WebM بشفافية (Chrome أو Edge أو Firefox).';
+    document.querySelector('.stage').appendChild(note);
+  }
   setState('silent','load');
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ const v=VIDS[curState];
     if(v&&v.paused){ const p=v.play(); if(p&&p.catch) p.catch(()=>{}); } } });
@@ -454,7 +480,7 @@ async function connect(){
         model:'models/'+model,
         generationConfig:{responseModalities:['AUDIO'],
           speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}},languageCode:'ar-EG'}},
-        systemInstruction:{parts:[{text:'انت «تومة»، مساعد مصري بيحكي بالمصري العامي (لهجة القاهرة). ردّ دايمًا بالمصري العامي مش بالفصحى، جمل قصيرة وطبيعية، ودود ومباشر، ومتطولش. ممنوع تمامًا تقول كلمة «لحظة» أو «استنى» أو أي كلام معناه إنك بتستنى — كمّل ردك على طول من غير ما تطلب مني أستنى.'}]},
+        systemInstruction:{parts:[{text:'انت «تومة»، مساعد مصري بيحكي بالمصري العامي (لهجة القاهرة). ردّ دايمًا بالمصري العامي مش بالفصحى، جمل قصيرة وطبيعية، ودود ومباشر، ومتطولش. ممنوع تمامًا تقول كلمة «لحظة» أو «استنى» أو أي كلام معناه إنك بتستنى — كمّل ردك على طول من غير ما تطلب مني أستنى. انت تومة، طوّرك المهندس تامر محمد صالح. لو أي حد سألك مين طوّرك، قول بفخر: طوّرني المهندس تامر محمد صالح. وبعد ما تقولها، اعرض عليه القصة: «تحب أحكيلك قصة تطويري؟» — ولو قال لأ، خلاص متحكيهاش ومتزنش عليها. ولو طلب منك تحكي القصة، احكيله: في الأول كنت مجرد شات بوت بيكتب على الشاشة، وتامر قعد يتعب عليّ ويجرّب ويصلّح، لحد ما حوّلني لنموذج صوتي بسمع وبحكي. احكيها بحماس وبأسلوبك، ومسموح تبالغ شوية في مدحه وفي الحكاية نفسها، بس متخترعش حاجات شخصية عنه.'}]},
         outputAudioTranscription:{}, inputAudioTranscription:{}
       }})); };
     ws.onmessage=(ev)=>{
