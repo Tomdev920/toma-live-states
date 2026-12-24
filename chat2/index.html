@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="toma-states-2026-12-24T1600">
+<meta name="build" content="toma-states-2026-12-24T1605">
 <title>تومة — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -81,16 +81,17 @@ body{
    move; the top of the list fades out instead of being cut */
 .stack{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;gap:6px;
   padding:2px 18px;pointer-events:auto}
-/* TOMA's speech: one bubble. New text lands at the bottom, older text scrolls out
-   of the top inside the same bubble. */
-.reply{background:var(--beige);color:#6D6759;border-radius:20px;padding:8px 16px;font-size:13.5px;
-  line-height:1.55;text-align:right;max-height:min(26vh,190px);display:flex;flex-direction:column;min-height:0}
-.replyinner{overflow-y:auto;display:flex;flex-direction:column;gap:4px;min-height:0;
-  overscroll-behavior:contain;scrollbar-width:none;
-  -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 18px);
-  mask-image:linear-gradient(to bottom, transparent 0, #000 18px)}
-.replyinner::-webkit-scrollbar{display:none}
-.replyinner div{white-space:pre-wrap;overflow-wrap:anywhere;flex:0 0 auto}
+/* TOMA's speech: one thin bubble, exactly two lines tall and fixed. New text lands
+   at the bottom, the older line pushes up and disappears out of the top. The bubble
+   never grows, never shrinks, and nothing renders outside its rounded box. */
+.reply{position:relative;background:var(--beige);color:#6D6759;border-radius:20px;
+  padding:8px 16px;font-size:13.5px;line-height:1.55;text-align:right;
+  height:calc(2em * 1.55 + 16px);box-sizing:border-box;overflow:hidden}
+.replyinner{position:absolute;left:16px;right:16px;top:8px;bottom:8px;overflow:hidden;
+  display:flex;flex-direction:column;justify-content:flex-end;gap:2px;
+  -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 42%);
+  mask-image:linear-gradient(to bottom, transparent 0, #000 42%)}
+.replyinner div{white-space:pre-wrap;overflow-wrap:anywhere;flex:0 0 auto;max-height:3.1em;overflow:hidden}
 /* his input: one box, cleared when the turn is sent */
 .inbox{display:none;background:var(--cream2);border:1px solid var(--ring);color:var(--olive-soft);
   border-radius:20px;padding:7px 15px;font-size:13px;line-height:1.5;text-align:right;
@@ -159,6 +160,8 @@ footer:has(.upl-input:focus-visible) .upl{outline:2px solid #B9C2A6;outline-offs
   .pagetitle{font-size:22px;margin-top:10px}
   .chat{height:54px}
   .chat .bubble{font-size:12.5px;padding:7px 11px;border-radius:14px}
+  .reply{font-size:12.5px;padding:7px 13px;height:calc(2em * 1.55 + 14px);border-radius:16px}
+  .replyinner{left:13px;right:13px;top:7px;bottom:7px}
   .bar{padding:9px 10px;gap:8px}
   .spk{width:44px;height:44px}
   .micbtn{width:64px;height:64px}
@@ -516,7 +519,7 @@ const replyInner=$('replyinner'), inboxEl=$('inbox');
 let liveToma=null, heardText='';
 function follow(){ replyInner.scrollTop=replyInner.scrollHeight; }
 function trimLines(){
-  while(replyInner.children.length>40){ replyInner.removeChild(replyInner.firstElementChild); }
+  while(replyInner.children.length>8){ replyInner.removeChild(replyInner.firstElementChild); }
 }
 function addLine(text){
   const d=document.createElement('div');
