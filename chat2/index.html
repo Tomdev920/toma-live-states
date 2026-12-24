@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="toma-states-2026-12-24T1550">
+<meta name="build" content="toma-states-2026-12-24T1600">
 <title>تومة — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -271,7 +271,13 @@ canned.addEventListener('ended',()=>{
 });
 
 /* ---------- character clips: his own transparent set, 720x1280 VP9 with alpha ---------- */
-const CLIPFILES={calm:'calm-loop.webm', hi:'hi.webm', talking:'talking.webm', talkingLoop:'talking-loop.webm'};
+const CLIPFILES={calm:'calm-loop.webm', calmB:'calm-loop.webm', hi:'hi.webm',
+                 talking:'talking.webm', talkingLoop:'talking-loop.webm', talkingLoopB:'talking-loop.webm'};
+/* every looping clip runs as an A/B pair: no native loop anywhere, because Chrome
+   resets the decoder at the loop point and drops alpha for a frame, which is the
+   white flash he sees. A plays through, B is started just before A's end, and the
+   swap happens on the rest frame, which both clips share exactly. */
+const PAIRS={calm:['calm','calmB'], talkingLoop:['talkingLoop','talkingLoopB']};
 const CAN_ALPHA=(function(){ try{ const v=document.createElement('video');
   return !!(v.canPlayType&&v.canPlayType('video/webm; codecs="vp9"')); }catch(e){ return false; } })();
 const VER='?v=1';
@@ -290,6 +296,7 @@ const VIDS={};
     v.className='ch'; v.muted=true; v.playsInline=true; v.preload='auto';
     v.setAttribute('playsinline',''); v.disablePictureInPicture=true;
     v.dataset.n=k; v.src=CLIPFILES[k]+EXT; v.load();
+    if(k.endsWith('B')) v.dataset.partner='1';
     host.appendChild(v); VIDS[k]=v;
   });
 })();
@@ -343,7 +350,7 @@ function applyState(n,why){
     const el=VIDS[k]; if(!el) return;
     if(k===start){
       el.classList.add('on');
-      el.loop=!LOOPCLIP[n];                      /* calm loops on its own; the others start with their intro */
+      el.loop=false;                             /* never native loop: the A/B pair does the looping */
       try{ el.currentTime=0; }catch(e){}
       const p=el.play(); if(p&&p.catch) p.catch(()=>armAutoplayRetry());
     }else{
@@ -380,6 +387,33 @@ setInterval(()=>{ setState(derive(performance.now()),'tick'); },50);
 
 /* his loop clips loop on their own (native loop, no seek, no crossfade) */
 
+/* the A/B swap: arm the partner a moment before the visible copy ends, then swap
+   visibility on the rest frame. The outgoing copy is paused and reset while hidden,
+   so no seek ever happens on something the eye can see. */
+(function abLoop(){
+  requestAnimationFrame(abLoop);
+  Object.keys(PAIRS).forEach(k=>{
+    const [ka,kb]=PAIRS[k];
+    const A=VIDS[ka], B=VIDS[kb];
+    if(!A||!B) return;
+    const aOn=A.classList.contains('on'), bOn=B.classList.contains('on');
+    if(!aOn&&!bOn) return;
+    const cur=aOn?A:B, nxt=aOn?B:A;
+    if(!cur.duration) return;
+    const left=cur.duration-cur.currentTime;
+    if(left<=0.12&&left>0&&!nxt.dataset.armed){
+      nxt.dataset.armed='1';
+      try{ nxt.currentTime=0; }catch(e){}
+      const p=nxt.play(); if(p&&p.catch) p.catch(()=>{});
+    }
+    if((cur.ended||left<=0.004)&&nxt.dataset.armed==='1'){
+      nxt.dataset.armed='';
+      nxt.classList.add('on'); cur.classList.remove('on');
+      try{ cur.pause(); cur.currentTime=0; }catch(e){}
+    }
+  });
+})();
+
 let retryArmed=false;
 function armAutoplayRetry(){
   if(retryArmed) return; retryArmed=true;
@@ -398,7 +432,10 @@ function armAutoplayRetry(){
         if(curState==='greeting'&&audioAudible()){ applyState('talking','hi-then-talk'); return; }
         const l=VIDS[lc];
         l.classList.add('on'); v.classList.remove('on');
-        l.loop=true; try{ l.currentTime=0; }catch(e){}
+        l.loop=false;
+        const partner=PAIRS[lc]&&PAIRS[lc].find(x=>x!==lc);
+        if(partner&&VIDS[partner]){ VIDS[partner].classList.remove('on'); try{ VIDS[partner].pause(); }catch(e){} }
+        try{ l.currentTime=0; }catch(e){}
         const p=l.play(); if(p&&p.catch) p.catch(()=>{});
         return;
       }
@@ -420,7 +457,7 @@ function armAutoplayRetry(){
      switched without a load wait */
   const gateEl=document.getElementById('gate');
   const fill=document.getElementById('gatefill');
-  const vs=Object.keys(VIDS).map(k=>VIDS[k]);
+  const vs=Object.keys(VIDS).map(k=>VIDS[k]).filter(v=>!v.dataset.partner);
   let left=vs.length, opened=false;
   const open=()=>{
     if(opened) return; opened=true;
