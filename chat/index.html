@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="toma-states-2026-12-24T1512">
+<meta name="build" content="toma-states-2026-12-24T1525">
 <title>تومة — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -66,13 +66,21 @@ body{
 .charlayer video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;visibility:hidden;background:transparent;transition:none}
 .charlayer video.on{opacity:1;visibility:visible}
 
-/* transient bubble */
-.chat{position:relative;flex:0 0 auto;width:100%;height:58px;margin-top:2px;pointer-events:none;z-index:6}
-.bubble{background:var(--beige);color:#6D6759;border-radius:20px;padding:8px 16px;font-size:13.5px;line-height:1.55;max-height:100%;overflow:hidden;
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;
-  opacity:0;transform:translateY(6px);transition:opacity .35s ease, transform .35s ease;min-height:0;
-  text-align:right}
+/* transcript */
+.chat{position:relative;flex:0 0 auto;width:100%;height:58px;margin-top:2px;z-index:6}
+/* the lines grow upward out of the chat row, so the stage and the mic bar never
+   move; the top of the list fades out instead of being cut */
+.lines{position:absolute;left:0;right:0;bottom:0;max-height:min(26vh,190px);overflow-y:auto;
+  display:flex;flex-direction:column;justify-content:flex-end;gap:5px;padding:4px 18px 2px;
+  pointer-events:auto;overscroll-behavior:contain;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 24px);
+  mask-image:linear-gradient(to bottom, transparent 0, #000 24px)}
+.lines::-webkit-scrollbar{display:none}
+.bubble{background:var(--beige);color:#6D6759;border-radius:20px;padding:8px 16px;font-size:13.5px;line-height:1.55;
+  flex:0 0 auto;max-width:88%;text-align:right;white-space:pre-wrap;overflow-wrap:anywhere}
 .bubble.show{opacity:1;transform:none}
+/* his own line: same bubble, lighter, on the other side */
+.bubble.me{background:var(--cream2);border:1px solid var(--ring);color:var(--olive-soft);align-self:flex-start;text-align:left}
 
 /* bottom bar */
 .bar{margin:10px auto 0;max-width:336px;width:calc(100% - 36px);background:var(--olive);border-radius:999px;padding:10px 14px;
@@ -191,7 +199,9 @@ footer:has(.upl-input:focus-visible) .upl{outline:2px solid #B9C2A6;outline-offs
     </div>
     </div>
   <section class="chat" id="chat" aria-live="polite">
-    <div class="bubble show" id="bubble">أهلا يا صاحبي، أنا تومة. دوس على المايك واتكلم عادي، وأنا هسمعك وأرد عليك بالمصري.</div>
+    <div class="lines" id="lines">
+      <div class="bubble show">أهلا يا صاحبي، أنا تومة. دوس على المايك واتكلم عادي، وأنا هسمعك وأرد عليك بالمصري.</div>
+    </div>
   </section>
   </div>
 
@@ -247,7 +257,7 @@ canned.addEventListener('ended',()=>{
 const BASE={greeting:'greeting',silent:'silent',talking:'talking',return:'return',listening:'listening'};
 const CAN_ALPHA=(function(){ try{ const v=document.createElement('video');
   return !!(v.canPlayType&&v.canPlayType('video/webm; codecs="vp9"')); }catch(e){ return false; } })();
-const VER='?v=10';
+const VER='?v=11';
 const EXT='.webm'+VER;   /* states build: webm only, no baked-background mp4 fallback */
 const VIDS={};
 document.querySelectorAll('.charlayer video').forEach(el=>{ VIDS[el.dataset.n]=el; });
@@ -411,17 +421,39 @@ $('model').value=localStorage.getItem('toma_chat_model')||'gemini-4-live';
 $('model').onchange=()=>{ localStorage.setItem('toma_chat_model',$('model').value); latEl.textContent=$('model').value; };
 latEl.textContent=$('model').value;
 
-/* ---------- transient bubble ---------- */
-function showBubble(text, keep){
-  const b=statusEl;
-  if(!text) return;
-  b.textContent=text; b.classList.add('show');
-  if(bubbleTimer) clearTimeout(bubbleTimer);
-  if(keep) return;
-  const ms=Math.max(4200, Math.min(12000, text.length*95));
-  bubbleTimer=setTimeout(()=>{ b.classList.remove('show'); }, ms);
+/* ---------- transcript ---------- */
+const linesEl=$('lines');
+let liveToma=null, liveMe=null, heardText='';
+function trimLines(){
+  while(linesEl.children.length>60){ linesEl.removeChild(linesEl.firstElementChild); }
 }
-function hideBubble(){ if(bubbleTimer) clearTimeout(bubbleTimer); statusEl.classList.remove('show'); }
+function addLine(text, who){
+  const d=document.createElement('div');
+  d.className='bubble show'+(who==='me'?' me':'');
+  d.textContent=text;
+  linesEl.appendChild(d); trimLines();
+  linesEl.scrollTop=linesEl.scrollHeight;
+  return d;
+}
+function follow(){ linesEl.scrollTop=linesEl.scrollHeight; }
+/* TOMA's line: streamed text updates the same bubble until the turn completes,
+   then the next line starts a new one */
+function showBubble(text, keep){
+  if(!text) return;
+  if(liveToma) liveToma.textContent=text;
+  else liveToma=addLine(text,'toma');
+  follow();
+  if(!keep) liveToma=null;
+}
+/* his line: appended as he is heard, one line per utterance */
+function showHeard(text){
+  if(!text) return;
+  if(liveMe) liveMe.textContent=text;
+  else liveMe=addLine(text,'me');
+  follow();
+}
+function endHeard(){ liveMe=null; heardText=''; }
+function hideBubble(){ liveToma=null; }
 
 /* ---------- audio helpers ---------- */
 function b64(bytes){ let s=''; const CH=0x8000;
@@ -525,8 +557,10 @@ function onServer(j){
     if(sc.inputTranscription.text){
       /* the mic gate is the driver; the server transcript is only a fallback if the gate has been quiet for 5s */
       if(!micLastLoud || performance.now()-micLastLoud>5000) markSpeaking(); else heard=true;
+      heardText+=sc.inputTranscription.text;
+      showHeard(heardText);
     }
-    if(sc.inputTranscription.finished) tSpeechEnd=performance.now();
+    if(sc.inputTranscription.finished){ tSpeechEnd=performance.now(); endHeard(); }
   }
   if(sc.outputTranscription && sc.outputTranscription.text){
     lastSpoken += sc.outputTranscription.text;
@@ -537,7 +571,7 @@ function onServer(j){
     else if(p.text){ lastSpoken += p.text; showBubble(lastSpoken, true); }
   });
   if(sc.interrupted){ stopAudio(); if(cannedKey==='notheard') stopCanned(); }
-  if(sc.turnComplete){ if(lastSpoken) showBubble(lastSpoken, false); lastSpoken=''; }
+  if(sc.turnComplete){ if(lastSpoken) showBubble(lastSpoken, false); lastSpoken=''; endHeard(); }
 }
 
 async function openMic(){
