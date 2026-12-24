@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="toma-states-2026-12-24T1605">
+<meta name="build" content="toma-states-2026-12-24T1612">
 <title>تومة — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -392,7 +392,24 @@ setInterval(()=>{ setState(derive(performance.now()),'tick'); },50);
 
 /* the A/B swap: arm the partner a moment before the visible copy ends, then swap
    visibility on the rest frame. The outgoing copy is paused and reset while hidden,
-   so no seek ever happens on something the eye can see. */
+   so no seek ever happens on something the eye can see.
+   The swap window is 60 ms wide and the partner also takes over from the ended
+   handler, because a 4 ms window loses the race against the ended event at 60 fps
+   (and requestAnimationFrame stops in a backgrounded tab). */
+function pairOf(el){
+  const k=Object.keys(PAIRS).find(x=>PAIRS[x].some(y=>VIDS[y]===el));
+  if(!k) return null;
+  const ok=PAIRS[k].find(y=>VIDS[y]!==el);
+  return VIDS[ok]||null;
+}
+function swapPair(cur,nxt){
+  if(!cur||!nxt) return;
+  nxt.dataset.armed='';
+  nxt.classList.add('on'); cur.classList.remove('on');
+  try{ cur.pause(); cur.currentTime=0; }catch(e){}
+  if(nxt.paused){ try{ if(nxt.ended||nxt.currentTime>0.3) nxt.currentTime=0; }catch(e){} }
+  const p=nxt.play(); if(p&&p.catch) p.catch(()=>{});
+}
 (function abLoop(){
   requestAnimationFrame(abLoop);
   Object.keys(PAIRS).forEach(k=>{
@@ -404,15 +421,13 @@ setInterval(()=>{ setState(derive(performance.now()),'tick'); },50);
     const cur=aOn?A:B, nxt=aOn?B:A;
     if(!cur.duration) return;
     const left=cur.duration-cur.currentTime;
-    if(left<=0.12&&left>0&&!nxt.dataset.armed){
+    if(!cur.ended&&left<=0.20&&!nxt.dataset.armed){
       nxt.dataset.armed='1';
       try{ nxt.currentTime=0; }catch(e){}
       const p=nxt.play(); if(p&&p.catch) p.catch(()=>{});
     }
-    if((cur.ended||left<=0.004)&&nxt.dataset.armed==='1'){
-      nxt.dataset.armed='';
-      nxt.classList.add('on'); cur.classList.remove('on');
-      try{ cur.pause(); cur.currentTime=0; }catch(e){}
+    if(nxt.dataset.armed==='1'&&(cur.ended||cur.paused||left<=0.06)){
+      swapPair(cur,nxt);
     }
   });
 })();
@@ -428,6 +443,8 @@ function armAutoplayRetry(){
     /* a clip that reaches its end is on the rest pose: move on to the state's loop
        clip, or apply whatever switch was waiting, or start this clip again */
     v.addEventListener('ended',()=>{
+      const partnerOfThis=pairOf(v);
+      if(partnerOfThis&&partnerOfThis.dataset.armed==='1'){ swapPair(v,partnerOfThis); return; }
       if(pendingState){ const nx=pendingState; pendingState=null; applyState(nx,'deferred'); return; }
       const lc=LOOPCLIP[curState];
       if(lc && k===BASE[curState]){
