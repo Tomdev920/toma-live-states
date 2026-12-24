@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="build" content="toma-states-2026-12-24T1440">
+<meta name="build" content="toma-states-2026-12-24T1512">
 <title>تومة — Live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -247,11 +247,18 @@ canned.addEventListener('ended',()=>{
 const BASE={greeting:'greeting',silent:'silent',talking:'talking',return:'return',listening:'listening'};
 const CAN_ALPHA=(function(){ try{ const v=document.createElement('video');
   return !!(v.canPlayType&&v.canPlayType('video/webm; codecs="vp9"')); }catch(e){ return false; } })();
-const VER='?v=9';
+const VER='?v=10';
 const EXT='.webm'+VER;   /* states build: webm only, no baked-background mp4 fallback */
 const VIDS={};
 document.querySelectorAll('.charlayer video').forEach(el=>{ VIDS[el.dataset.n]=el; });
 const RESET={greeting:1,silent:1,talking:1,return:1,listening:1};
+
+/* His instruction: talking (and listening if it is ever switched on) plays its
+   transition once, then loops its body by seeking back to where the body starts.
+   Not a midpoint seek, not a crossfade: the body restarts inside itself.
+   greeting, return and calm play once and land on rest. */
+const LOOP={talking:{start:5/24,end:139/24},listening:{start:7/24,end:137/24}};
+let loopFinish=false;   /* true while a looped clip is running out to its rest tail */
 
 /* ---------- runtime state ---------- */
 let ws=null, inCall=false, ctxIn=null, ctxOut=null, outGain=null, stream=null, node=null, nextPlay=0;
@@ -275,17 +282,21 @@ function clipAtRest(){
   const v=VIDS[curState];
   return !v || v.ended || v.paused;
 }
+/* His rule: frame 0 of every clip is the rest pose, so leaving the rest state is
+   always instant. Leaving a moving clip (talking, listening, or one of the
+   play-once transitions) waits for that clip to land on rest.
+   One exception, agreed separately: talking cuts in immediately, because the
+   mouth has to start with the reply audio. */
 function setState(n,why){
   if(!VIDS[n]) return;
   if(n===curState){ pendingState=null; return; }
-  /* his design: every clip starts and ends on the rest pose, so a state change
-     must never cut the clip that is playing. Hold the new state until the
-     current clip lands on rest, then start the next one from frame 0. */
-  if(curState && !clipAtRest()){ pendingState=n; return; }
-  applyState(n,why);
+  if(n==='talking'){ pendingState=null; loopFinish=false; applyState(n,why); return; }
+  if(!curState || curState==='silent'){ pendingState=null; applyState(n,why); return; }
+  pendingState=n;
+  loopFinish=true;      /* if a looped clip is running, let it reach its rest tail */
 }
 function applyState(n,why){
-  gen++;                       // every callback holding the old generation is now stale
+  gen++; loopFinish=false;                       // every callback holding the old generation is now stale
   if(silenceTimer){ clearTimeout(silenceTimer); silenceTimer=null; }
   const from=curState; curState=n;
   Object.keys(VIDS).forEach(k=>{
@@ -332,6 +343,16 @@ function derive(now){
 }
 setInterval(()=>{ setState(derive(performance.now()),'tick'); },50);
 
+/* the loop half of talking/listening: when the body reaches its end, go back to
+   where the body starts. Once a switch is waiting, stop looping and let the clip
+   play its rest tail so 'ended' can fire and the switch lands on rest. */
+(function loopBody(){
+  requestAnimationFrame(loopBody);
+  const L=LOOP[curState]; if(!L||loopFinish) return;
+  const v=VIDS[curState]; if(!v||v.paused||v.seeking) return;
+  if(v.currentTime>=L.end){ try{ v.currentTime=L.start; }catch(e){} }
+})();
+
 let retryArmed=false;
 function armAutoplayRetry(){
   if(retryArmed) return; retryArmed=true;
@@ -345,7 +366,7 @@ function armAutoplayRetry(){
        otherwise start this same clip again from frame 0 (that is the loop) */
     v.addEventListener('ended',()=>{
       if(pendingState){ const nx=pendingState; pendingState=null; applyState(nx,'deferred'); return; }
-      if(k===curState){ try{ v.currentTime=0; }catch(e){} const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
+      if(k===curState){ const L=LOOP[k]; try{ v.currentTime=L?L.start:0; }catch(e){} const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
     });
   });
   VIDS.greeting.addEventListener('ended',()=>{ if(phase==='afterOutro') phase='idle'; });
